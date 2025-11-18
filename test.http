@@ -1,0 +1,48 @@
+### GET request to example server
+GET https://examples.http-client.intellij.net/get
+    ?generated-in=IntelliJ IDEA
+
+###new test
+GET http://localhost:8080/available-seats?shiftId=18
+###
+POST http://localhost:8080/bookings?studentId=1&scheduleId=18&bookingId=2
+###
+GET http://localhost:8080/choose-campus?name=الفرع الثالث - كلية الآداب والعلوم الإنسانية
+###
+GET http://localhost:8080/cities
+###
+GET http://localhost:8080/daily-bookings-report
+###
+GET http://localhost:8080/dynamic-pricing?scheduleId=18
+###
+GET http://localhost:8080/faculty-campuses
+###
+GET http://localhost:8080/filtered-schedules?city=طرابلس&campus=الفرع الثالث - كلية الآداب والعلوم الإنسانية&scheduleId=18
+###
+GET http://localhost:8080/select-city?name=بيروت
+###
+GET http://localhost:8080/student-schedules?city=طرابلس&campus=الفرع الثالث - كلية الآداب والعلوم الإنسانية
+###
+GET http://localhost:8080/available-seats?shiftId=18
+###
+GET http://localhost:8080/regions-by-city?cityId=2
+###
+POST http://localhost:8080/temp-location?studentId=1&cityId=2&regionId=2&regionDetails=duwar%20al%20groupi&shiftId=18
+###
+POST http://localhost:8080/payment-process?studentId=1&bookingId=2
+###
+GET http://localhost:8080/schedule-revenue-report
+###
+POST http://localhost:8080/schedule-update?scheduleId=18&scheduleName=الفرع الثالث - كلية الآداب والعلوم الإنسانية - طرابلس&type=from_uni&daysOfWeek=Mon,Tue,Wed,Thu,Fri&isActive=true
+###
+POST http://localhost:8080/schedule-add-inactive?scheduleName=%D8%A7%D9%84%D9%81%D8%B1%D8%B9%20%D8%A7%D9%84%D8%A3%D9%88%D9%84%20-%20%D9%83%D9%84%D9%8A%D8%A9%20%D8%A7%D9%84%D8%B9%D9%84%D9%88%D9%85%20%D8%A7%D9%84%D8%A7%D9%82%D8%AA%D8%B5%D8%A7%D8%AF%D9%8A%D8%A9%20%D9%88%D8%A5%D8%AF%D8%A7%D8%B1%D8%A9%20%D8%A7%D9%84%D8%A3%D8%B9%D9%85%D8%A7%D9%84-%D8%A8%D9%8A%D8%B1%D9%88%D8%AA&type=from_uni&facultyCampusId=10&cityId=1&daysOfWeek=Mon,Tue&createdBy=1&startDate=2025-10-19&endDate=2025-10-20
+###
+POST http://localhost:8080/schedule-activate?scheduleId=34&busIds=1,2&driverIds=1,2&departureTimes=08:00,09:00&estimatedDurationMinutes=60
+###
+POST http://localhost:8080/activate-schedule?scheduleId=34&busIds=1,2&driverIds=1,2&departureTimes=18:00,19:00&availableSeats=50,50&estimatedDuration=60
+###
+POST http://localhost:8080/booking-region?bookingId=2&studentId=1&regionId=1&regionDetails=New%20Region%20Info
+###
+POST http://localhost:8080/booking-shift?bookingId=2&studentId=1&newShiftId=67
+###
+POST http://localhost:8080/cancel-booking?studentId=1&bookingId=2&cancellationReason=Change%20of%20plans
