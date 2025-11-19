@@ -13,7 +13,7 @@ GET http://localhost:8080/cities
 ###
 GET http://localhost:8080/daily-bookings-report
 ###
-GET http://localhost:8080/dynamic-pricing?scheduleId=18
+GET http://localhost:8080/dynamic-pricing?scheduleId=34
 ###
 GET http://localhost:8080/faculty-campuses
 ###
@@ -27,9 +27,7 @@ GET http://localhost:8080/available-seats?shiftId=18
 ###
 GET http://localhost:8080/regions-by-city?cityId=2
 ###
-POST http://localhost:8080/temp-location?studentId=1&cityId=2&regionId=2&regionDetails=duwar%20al%20groupi&shiftId=18
-###
-POST http://localhost:8080/payment-process?studentId=1&bookingId=2
+POST http://localhost:8080/temp-location?studentId=1&cityId=1&regionId=3&regionDetails=Street-2&shiftId=124
 ###
 GET http://localhost:8080/schedule-revenue-report
 ###
@@ -46,3 +44,8 @@ POST http://localhost:8080/booking-region?bookingId=2&studentId=1&regionId=1&reg
 POST http://localhost:8080/booking-shift?bookingId=2&studentId=1&newShiftId=67
 ###
 POST http://localhost:8080/cancel-booking?studentId=1&bookingId=2&cancellationReason=Change%20of%20plans
+###
+POST http://localhost:8080/bookings-pending?studentId=1&cityId=1&regionId=3&regionDetails=Street-2&shiftId=124
+###
+POST http://localhost:8080/payment-process?studentId=1&bookingId=5
+

@@ -597,144 +597,6 @@ $$;
 
 alter function get_dynamic_prices_for_schedule(integer) owner to bususer;
 
-create or replace function update_booking_price_by_schedule(p_student_id integer, p_schedule_id integer, p_booking_id integer) returns json
-    language plpgsql
-as
-$$
-DECLARE
-v_price NUMERIC(10,2);
-    v_booking RECORD;
-BEGIN
-    -- Get dynamic price for this schedule today
-SELECT price INTO v_price
-FROM dynamic_pricing
-WHERE schedule_id = p_schedule_id
-
-    LIMIT 1;
-
-IF NOT FOUND THEN
-        v_price := 0; -- fallback if no dynamic price set
-END IF;
-
-    --  Update the bookings table for this booking
-UPDATE bookings
-SET price = v_price
-WHERE id = p_booking_id
-  AND student_id = p_student_id
-    RETURNING * INTO v_booking;
-
-IF NOT FOUND THEN
-        RETURN json_build_object(
-            'status', 'error',
-            'message', 'Booking not found for this student'
-        );
-END IF;
-
-    -- Return updated booking info as JSON
-RETURN json_build_object(
-        'status', 'success',
-        'booking_id', v_booking.id,
-        'student_id', v_booking.student_id,
-        'shift_id', v_booking.shift_id,
-        'region_id', v_booking.region_id,
-        'region_details', v_booking.region_details,
-        'booking_reference', v_booking.booking_reference,
-        'booking_status', v_booking.booking_status,
-        'price', v_booking.price
-       );
-END;
-$$;
-
-alter function update_booking_price_by_schedule(integer, integer, integer) owner to bususer;
-
-create or replace function process_bookings_payment(p_student_id integer, p_booking_id integer) returns json
-    language plpgsql
-as
-$$
-DECLARE
-v_lu_card_id INT;
-    v_balance NUMERIC(10,2);
-    v_price NUMERIC(10,2);
-    v_new_balance NUMERIC(10,2);
-    v_booking_status VARCHAR(20);
-    v_shift_id INT;
-    v_schedule_id INT;
-    v_available_seats INT;
-BEGIN
-    --  Get student's LU card
-SELECT id, balance INTO v_lu_card_id, v_balance
-FROM lu_cards
-WHERE student_id = p_student_id AND status = 'active';
-
-IF v_lu_card_id IS NULL THEN
-        RETURN json_build_object('status', 'error', 'message', 'No active LU card found for this student');
-END IF;
-
-    -- Get booking info
-SELECT booking_status, shift_id, s.schedule_id
-INTO v_booking_status, v_shift_id, v_schedule_id
-FROM bookings b
-         JOIN shifts s ON b.shift_id = s.id
-WHERE b.id = p_booking_id AND b.student_id = p_student_id;
-
-IF NOT FOUND THEN
-        RETURN json_build_object('status', 'error', 'message', 'Booking not found');
-END IF;
-
-    IF v_booking_status <> 'pending' THEN
-        RETURN json_build_object('status', 'error', 'message', 'Booking already processed');
-END IF;
-
-    -- Get dynamic price
-SELECT price INTO v_price
-FROM dynamic_pricing
-WHERE schedule_id = v_schedule_id
-  AND date = (SELECT shift_date FROM shifts WHERE id = v_shift_id)
-    LIMIT 1;
-
-IF v_price IS NULL THEN
-        RETURN json_build_object('status', 'error', 'message', 'Price not found for this schedule and date');
-END IF;
-
-    -- Check available seats
-SELECT available_seats INTO v_available_seats
-FROM shifts
-WHERE id = v_shift_id;
-
-IF v_available_seats <= 0 THEN
-        RETURN json_build_object('status', 'error', 'message', 'No available seats');
-END IF;
-
--- Check balance safely
-IF v_balance IS NULL OR v_balance < v_price THEN
-    RETURN json_build_object('status','error','message','Insufficient balance');
-END IF;
-
-
-    -- Deduct from LU card
-    v_new_balance := v_balance - v_price;
-UPDATE lu_cards SET balance = v_new_balance WHERE id = v_lu_card_id;
-
--- Update booking status
-UPDATE bookings SET booking_status = 'confirmed' WHERE id = p_booking_id;
-
---  Reduce seats
-UPDATE shifts SET available_seats = available_seats - 1 WHERE id = v_shift_id;
-
---  Return success
-RETURN json_build_object(
-        'status', 'success',
-        'message', 'Payment completed',
-        'old_balance', v_balance,
-        'deducted_amount', v_price,
-        'new_balance', v_new_balance,
-        'remaining_seats', v_available_seats - 1
-       );
-END;
-$$;
-
-alter function process_bookings_payment(integer, integer) owner to bususer;
-
 create or replace function get_daily_bookings_report() returns json
     language plpgsql
 as
@@ -1191,7 +1053,7 @@ $$
 DECLARE
 v_temp_id INT;
 BEGIN
-    -- Verify booking exists
+    -- 1️⃣ Verify booking exists
     IF NOT EXISTS (
         SELECT 1 FROM bookings
         WHERE id = p_booking_id AND student_id = p_student_id
@@ -1199,20 +1061,20 @@ BEGIN
         RETURN json_build_object('status','error','message','Booking not found');
 END IF;
 
-    --  Update bookings table
+    -- 2️⃣ Update bookings table
 UPDATE bookings
 SET region_id = p_region_id,
     region_details = p_region_details
 WHERE id = p_booking_id;
 
---  Find corresponding temp_user_locations row
+-- 3️⃣ Find corresponding temp_user_locations row
 SELECT id INTO v_temp_id
 FROM temp_user_locations
 WHERE student_id = p_student_id
   AND shift_id = (SELECT shift_id FROM bookings WHERE id = p_booking_id)
     LIMIT 1;
 
---  Update temp_user_locations if exists
+-- 4️⃣ Update temp_user_locations if exists
 IF v_temp_id IS NOT NULL THEN
 UPDATE temp_user_locations
 SET region_id = p_region_id,
@@ -1238,7 +1100,7 @@ v_current_shift_id INT;
     v_available_seats INT;
     v_new_price NUMERIC(10,2);
 BEGIN
-    --  Verify booking exists
+    -- 1️⃣ Verify booking exists
     IF NOT EXISTS (
         SELECT 1 FROM bookings
         WHERE id = p_booking_id AND student_id = p_student_id
@@ -1246,13 +1108,13 @@ BEGIN
         RETURN json_build_object('status','error','message','Booking not found');
 END IF;
 
-    --  Get current shift_id and schedule_id
+    -- 2️⃣ Get current shift_id and schedule_id
 SELECT shift_id, s.schedule_id INTO v_current_shift_id, v_old_schedule_id
 FROM bookings b
          JOIN shifts s ON b.shift_id = s.id
 WHERE b.id = p_booking_id;
 
---  Check if new shift exists and belongs to the new schedule
+-- 3️⃣ Check if new shift exists and belongs to the new schedule
 SELECT schedule_id INTO v_new_shift_schedule_id
 FROM shifts
 WHERE id = p_new_shift_id;
@@ -1263,7 +1125,7 @@ IF v_new_shift_schedule_id IS NULL THEN
         RETURN json_build_object('status','error','message','Shift does not belong to the provided schedule');
 END IF;
 
-    -- Check available seats
+    -- 4️⃣ Check available seats
 SELECT available_seats INTO v_available_seats
 FROM shifts
 WHERE id = p_new_shift_id;
@@ -1272,7 +1134,7 @@ IF v_available_seats <= 0 THEN
         RETURN json_build_object('status','error','message','No available seats in the selected shift');
 END IF;
 
-    --  Update booking status to pending
+    -- 5️⃣ Update booking status to pending
 UPDATE bookings
 SET booking_status = 'pending',
     shift_id = p_new_shift_id,
@@ -1284,14 +1146,14 @@ SET booking_status = 'pending',
              LIMIT 1), price)
 WHERE id = p_booking_id;
 
---  Update temp_user_locations
+-- 6️⃣ Update temp_user_locations
 UPDATE temp_user_locations
 SET shift_id = p_new_shift_id,
     created_at = NOW()
 WHERE student_id = p_student_id
   AND shift_id = v_current_shift_id;
 
---  Adjust seats
+-- 7️⃣ Adjust seats
 -- Old shift +1
 UPDATE shifts
 SET available_seats = available_seats + 1
@@ -1302,7 +1164,7 @@ UPDATE shifts
 SET available_seats = available_seats - 1
 WHERE id = p_new_shift_id;
 
---  Get new dynamic price
+-- 8️⃣ Get new dynamic price
 SELECT price INTO v_new_price
 FROM dynamic_pricing
 WHERE schedule_id = p_new_schedule_id
@@ -1331,7 +1193,7 @@ v_shift_id INT;
     v_lu_card_id INT;
     v_balance NUMERIC(10,2);
 BEGIN
-    --  Verify booking exists and belongs to student
+    -- 1️⃣ Verify booking exists and belongs to student
 SELECT shift_id, price INTO v_shift_id, v_price
 FROM bookings
 WHERE id = p_booking_id AND student_id = p_student_id
@@ -1341,19 +1203,19 @@ IF NOT FOUND THEN
         RETURN json_build_object('status','error','message','Booking not found or already cancelled');
 END IF;
 
-    --  Update booking status, cancelled_at and reason
+    -- 2️⃣ Update booking status, cancelled_at and reason
 UPDATE bookings
 SET booking_status = 'cancelled',
     cancelled_at = NOW(),
     cancellation_reason = p_cancellation_reason
 WHERE id = p_booking_id;
 
---  Add 1 seat back to the shift
+-- 3️⃣ Add 1 seat back to the shift
 UPDATE shifts
 SET available_seats = available_seats + 1
 WHERE id = v_shift_id;
 
---  Refund money to student LU card
+-- 4️⃣ Refund money to student LU card
 SELECT id, balance INTO v_lu_card_id, v_balance
 FROM lu_cards
 WHERE student_id = p_student_id AND status = 'active';
@@ -1366,7 +1228,7 @@ UPDATE lu_cards
 SET balance = balance + v_price
 WHERE id = v_lu_card_id;
 
---  Return success info
+-- 5️⃣ Return success info
 RETURN json_build_object(
         'status','success',
         'message','Booking cancelled and refunded',
@@ -1378,4 +1240,170 @@ END;
 $$;
 
 alter function cancel_booking(integer, integer, text) owner to bususer;
+
+create or replace function update_booking_price_by_schedule2(p_student_id integer, p_city_id integer, p_region_id integer, p_region_details text, p_shift_id integer) returns json
+    language plpgsql
+as
+$$
+DECLARE
+inserted_temp_id INT;
+    inserted_booking_id INT;
+    booking_ref VARCHAR(50);
+    v_price NUMERIC(10,2);
+    v_dynamic_pricing_id INT;
+    v_schedule_id INT;
+BEGIN
+    -- Generate a unique booking reference
+    booking_ref := 'BK-' || p_student_id || '-' || to_char(NOW(), 'YYYYMMDDHH24MISS');
+
+    -- Insert into temp_user_locations
+INSERT INTO temp_user_locations(student_id, city_id, region_id, region_details, shift_id)
+VALUES (p_student_id, p_city_id, p_region_id, p_region_details, p_shift_id)
+    RETURNING id INTO inserted_temp_id;
+
+-- Get the schedule_id from the shift
+SELECT schedule_id INTO v_schedule_id
+FROM shifts
+WHERE id = p_shift_id;
+
+-- Get the dynamic pricing for this schedule
+SELECT id, price INTO v_dynamic_pricing_id, v_price
+FROM dynamic_pricing
+WHERE schedule_id = v_schedule_id
+    LIMIT 1;
+
+-- Insert into bookings with pending status
+INSERT INTO bookings(
+    student_id,
+    shift_id,
+    region_details,
+    booking_reference,
+    booking_status,
+    booking_time,
+    region_id,
+    dynamic_pricing_id,
+    price
+)
+VALUES (
+           p_student_id,
+           p_shift_id,
+           p_region_details,
+           booking_ref,
+           'pending',
+           NOW(),
+           p_region_id,
+           v_dynamic_pricing_id,
+           v_price
+       )
+    RETURNING id INTO inserted_booking_id;
+
+-- Return JSON with both temp location and booking info
+RETURN json_build_object(
+        'temp_id', inserted_temp_id,
+        'booking_id', inserted_booking_id,
+        'student_id', p_student_id,
+        'city_id', p_city_id,
+        'region_id', p_region_id,
+        'region_details', p_region_details,
+        'shift_id', p_shift_id,
+        'booking_ref', booking_ref,
+        'booking_status', 'pending',
+        'price', v_price,
+        'dynamic_pricing_id', v_dynamic_pricing_id,
+        'schedule_id', v_schedule_id
+       );
+END;
+$$;
+
+alter function update_booking_price_by_schedule2(integer, integer, integer, text, integer) owner to bususer;
+
+create or replace function process_payment1(p_student_id integer, p_booking_id integer) returns json
+    language plpgsql
+as
+$$
+DECLARE
+v_lu_card_id INT;
+    v_balance NUMERIC(10,2);
+    v_price NUMERIC(10,2);
+    v_new_balance NUMERIC(10,2);
+    v_booking_status VARCHAR(20);
+    v_shift_id INT;
+    v_schedule_id INT;
+    v_available_seats INT;
+BEGIN
+    -- 1️⃣ Get active LU card
+SELECT id, balance INTO v_lu_card_id, v_balance
+FROM lu_cards
+WHERE student_id = p_student_id AND status = 'active';
+
+IF v_lu_card_id IS NULL THEN
+        RETURN json_build_object('status', 'error', 'message', 'No active LU card found');
+END IF;
+
+    -- 2️⃣ Get booking info
+SELECT booking_status, shift_id, s.schedule_id
+INTO v_booking_status, v_shift_id, v_schedule_id
+FROM bookings b
+         JOIN shifts s ON b.shift_id = s.id
+WHERE b.id = p_booking_id AND b.student_id = p_student_id;
+
+IF NOT FOUND THEN
+        RETURN json_build_object('status', 'error', 'message', 'Booking not found');
+END IF;
+
+    IF v_booking_status <> 'pending' THEN
+        RETURN json_build_object('status', 'error', 'message', 'Booking already processed');
+END IF;
+
+    -- 3️⃣ Get price from dynamic pricing for the schedule
+SELECT price INTO v_price
+FROM dynamic_pricing
+WHERE schedule_id = v_schedule_id
+    LIMIT 1;
+
+IF v_price IS NULL THEN
+        RETURN json_build_object('status', 'error', 'message', 'Price not found for this schedule');
+END IF;
+
+    -- 4️⃣ Check available seats
+SELECT available_seats INTO v_available_seats
+FROM shifts
+WHERE id = v_shift_id;
+
+IF v_available_seats <= 0 THEN
+        RETURN json_build_object('status', 'error', 'message', 'No available seats');
+END IF;
+
+    -- 5️⃣ Check balance
+    IF v_balance IS NULL OR v_balance < v_price THEN
+        RETURN json_build_object('status', 'error', 'message', 'Insufficient balance');
+END IF;
+
+    -- 6️⃣ Deduct from LU card
+    v_new_balance := v_balance - v_price;
+UPDATE lu_cards SET balance = v_new_balance WHERE id = v_lu_card_id;
+
+-- 7️⃣ Update booking status to confirmed and set price
+UPDATE bookings
+SET booking_status = 'confirmed',
+    price = v_price
+WHERE id = p_booking_id;
+
+-- 8️⃣ Reduce seats
+UPDATE shifts
+SET available_seats = available_seats - 1
+WHERE id = v_shift_id;
+
+-- 9️⃣ Return success
+RETURN json_build_object(
+        'status', 'success',
+        'message', 'Payment completed',
+        'deducted_amount', v_price,
+        'new_balance', v_new_balance,
+        'remaining_seats', v_available_seats - 1
+       );
+END;
+$$;
+
+alter function process_payment1(integer, integer) owner to bususer;
 
